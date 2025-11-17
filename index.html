@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="es" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CrioFan Control (V3.1)</title>
+    
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Lucide Icons CDN (Versión UMD que SÍ funciona) -->
+    <script src="https://unpkg.com/lucide@0.395.0/dist/umd/lucide.min.js"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+        
+        html, body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        /* --- Contenedor de la App (Simula un Teléfono) --- */
+        /* FIX: Layout de PC Arreglado */
+        #app-shell {
+            width: 100%; /* Ancho completo hasta el max-width */
+            height: 90vh; /* 90% del alto de la ventana */
+            max-height: 900px; /* Límite de alto */
+            
+            /* Eliminado aspect-ratio para mejor distribución */
+            max-width: 430px; /* Ancho de teléfono */
+
+            overflow: hidden;
+            position: relative;
+            border-radius: 40px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.4);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* --- Estilo de Tarjeta "Vidrio Esmerilado" (Frosted Glass) --- */
+        .glass-card {
+            background-color: rgba(255, 255, 255, 0.65);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+        }
+        
+        /* --- Estilo del Toggle Switch (iOS Light) --- */
+        .toggle-track {
+            background-color: #E5E7EB;
+            transition: background-color 0.3s ease;
+        }
+        .toggle-circle {
+            background-color: white;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            transform: translateX(0.125rem);
+            transition: transform 0.3s ease;
+        }
+        .toggle-checkbox:checked + .toggle-track {
+            background-color: #3B82F6;
+        }
+        .toggle-checkbox:checked + .toggle-track .toggle-circle {
+            transform: translateX(1.875rem);
+        }
+        
+        /* --- Estilo del Deslizador Vertical --- */
+        .slider-track {
+            background-color: #E5E7EB;
+            overflow: hidden;
+        }
+        #slider-thumb {
+            position: absolute;
+            left: 0;
+            right: 0;
+            margin-left: auto;
+            margin-right: auto;
+            pointer-events: none;
+        }
+        #slider-level {
+            transition: background-color 0.3s ease;
+        }
+        
+        /* --- Botones de Modo (Segmented Control) --- */
+        .mode-btn {
+            background-color: transparent;
+            color: #4B5563;
+            transition: all 0.3s ease;
+        }
+        .mode-btn.active {
+            background-color: white;
+            color: #1F2937;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        
+        .no-select {
+            -webkit-user-select: none;
+            -moz-user-select: none;
+            -ms-user-select: none;
+            user-select: none;
+        }
+
+        /* Ocultar scrollbar de la columna de controles */
+        #controls-column::-webkit-scrollbar {
+            display: none;
+        }
+        #controls-column {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+            overflow-y: auto;
+        }
+
+        /* Animación de Pulso para Modo Smart (cuando está activo) */
+        @keyframes smartPulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.1); opacity: 0.9; }
+        }
+        .smart-pulse {
+            animation: smartPulse 2s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body class="h-full bg-gradient-to-b from-blue-100 via-white to-white flex justify-center items-center p-4 no-select">
+
+    <div id="app-shell">
+        
+        <div class="w-full h-full bg-transparent overflow-hidden rounded-3xl flex flex-col p-2 space-y-4">
+
+            <!-- 1. Cabecera: Nombre y Batería -->
+            <header class="flex justify-between items-center px-4 pt-4 flex-shrink-0">
+                <h1 class="text-3xl font-bold text-zinc-800">Crio<span class="text-blue-500">Fan</span></h1>
+                
+                <!-- FIX: Iconos de estado a la derecha -->
+                <div class="flex items-center space-x-3">
+                    <!-- Icono de Bluetooth -->
+                    <div id="bluetooth-status" class="flex items-center space-x-1 text-sm text-gray-400 font-medium transition-colors duration-500">
+                        <i data-lucide="bluetooth" class="w-4 h-4"></i>
+                        <span id="bluetooth-text">Buscando...</span>
+                    </div>
+                    <!-- Icono de Batería -->
+                    <div id="battery-status" class="flex items-center space-x-2 bg-white/70 backdrop-blur-sm px-3 py-1.5 rounded-full text-sm font-medium text-zinc-700 shadow-sm">
+                        <span id="battery-level-text">88%</span>
+                        <i id="battery-icon" data-lucide="battery-medium" class="text-zinc-500"></i>
+                    </div>
+                </div>
+            </header>
+
+            <!-- 2. Estado del Dispositivo (Con Toggle Apple) -->
+            <div class="glass-card rounded-3xl p-5 flex justify-between items-center shadow-lg mx-2 flex-shrink-0">
+                <div>
+                    <h2 class="text-zinc-500 text-sm font-medium">Estado</h2>
+                    <span id="device-status-text" class="text-xl font-semibold text-zinc-900">Activo</span>
+                </div>
+                <!-- Toggle de Encendido/Apagado -->
+                <label class="relative w-14 h-8 flex items-center cursor-pointer">
+                    <input type="checkbox" id="power-toggle" class="toggle-checkbox absolute opacity-0 w-0 h-0" checked>
+                    <div class="toggle-track w-full h-full rounded-full flex items-center p-1">
+                        <div class="toggle-circle w-6 h-6 rounded-full"></div>
+                    </div>
+                </label>
+            </div>
+
+            <!-- Contenedor Principal con Overlay de Apagado -->
+            <div id="main-controls-wrapper" class="relative flex-1 flex flex-col space-y-4 min-h-0">
+                
+                <main class="flex-1 grid grid-cols-3 gap-4 h-full px-2 min-h-0">
+                    
+                    <div id="controls-column" class="col-span-2 flex flex-col space-y-4 h-full">
+                        
+                        <!-- Monitor de Temperatura -->
+                        <div class="glass-card rounded-3xl p-5 flex flex-col justify-between h-48 shadow-lg flex-shrink-0">
+                            <div class="flex items-center justify-between text-zinc-500">
+                                <span class="text-sm font-medium">Temp. Corporal</span>
+                                <i data-lucide="thermometer" class="w-5 h-5"></i>
+                            </div>
+                            <div class="text-center my-auto">
+                                <span id="current-temp" class="text-6xl font-bold text-zinc-800">37.0</span>
+                                <span class="text-3xl text-zinc-400 font-medium">&deg;C</span>
+                            </div>
+                            <div class="text-center">
+                                <span id="temp-trend" class="text-sm font-medium text-blue-500">Estable</span>
+                            </div>
+                        </div>
+                        
+                        <!-- Modos -->
+                        <div class="glass-card rounded-3xl p-4 shadow-lg flex-shrink-0">
+                            <h3 class="text-sm font-medium text-zinc-500 px-1 mb-3">Modo</h3>
+                            <div class="flex justify-between bg-gray-100 rounded-full p-1">
+                                <button class="mode-btn active w-1/4 py-2 rounded-full flex justify-center items-center" data-mode="normal"><i data-lucide="user"></i></button>
+                                <button class="mode-btn w-1/4 py-2 rounded-full flex justify-center items-center" data-mode="rendimiento"><i data-lucide="zap"></i></button>
+                                <button class="mode-btn w-1/4 py-2 rounded-full flex justify-center items-center" data-mode="sueño"><i data-lucide="moon"></i></button>
+                                <!-- FIX: Icono de IA -->
+                                <button class="mode-btn w-1/4 py-2 rounded-full flex justify-center items-center" data-mode="smart"><i data-lucide="brain-cog"></i></button>
+                            </div>
+                        </div>
+                        
+                        <!-- Ahorro de Batería -->
+                        <div class="glass-card rounded-3xl p-5 flex justify-between items-center shadow-lg flex-shrink-0">
+                            <div>
+                                <h3 class="text-sm font-medium text-zinc-900">Eco-Mode</h3>
+                                <span id="battery-saver-status" class="text-sm text-zinc-500">Optimiza energía</span>
+                            </div>
+                            <label class="relative w-14 h-8 flex items-center cursor-pointer">
+                                <input type="checkbox" id="eco-toggle" class="toggle-checkbox absolute opacity-0 w-0 h-0">
+                                <div class="toggle-track w-full h-full rounded-full flex items-center p-1">
+                                    <div class="toggle-circle w-6 h-6 rounded-full"></div>
+                                </div>
+                            </label>
+                        </div>
+                        
+                        <!-- Temporizador -->
+                        <div class="glass-card rounded-3xl p-4 shadow-lg flex-shrink-0">
+                            <div class="flex justify-between items-center px-1 mb-3">
+                                <h3 class="text-sm font-medium text-zinc-500">Temporizador</h3>
+                                <span id="timer-display" class="text-xl font-semibold text-zinc-800">Off</span>
+                            </div>
+                            <div class="flex justify-between bg-gray-100 rounded-full p-1">
+                                <button class="mode-btn timer-btn active w-1/4 py-2 rounded-full text-xs" data-time="0">Off</button>
+                                <button class="mode-btn timer-btn w-1/4 py-2 rounded-full text-xs" data-time="30">30m</button>
+                                <button class="mode-btn timer-btn w-1/4 py-2 rounded-full text-xs" data-time="60">1h</button>
+                                <button class="mode-btn timer-btn w-1/4 py-2 rounded-full text-xs" data-time="120">2h</button>
+                            </div>
+                        </div>
+
+                    </div>
+                    
+                    <!-- Columna Derecha: Control de Nivel de Frío -->
+                    <div class="col-span-1 glass-card rounded-3xl p-4 flex flex-col items-center justify-between h-full shadow-lg">
+                        <span id="slider-label" class="text-sm font-medium text-zinc-500">Nivel</span>
+                        
+                        <div id="vertical-slider" class="relative w-full h-full my-3 flex justify-center items-end cursor-pointer" touch-action="none">
+                            <div class="slider-track absolute inset-x-0 bottom-0 h-full bg-gray-200 rounded-full"></div>
+                            <div id="slider-level" class="relative w-full bg-blue-500 rounded-full" style="height: 0%;"></div>
+                            <div id="slider-thumb" class="w-16 flex flex-col items-center text-center" style="bottom: 10px;">
+                                <div id="slider-icon-bg" class="w-12 h-12 bg-white rounded-full shadow-lg flex items-center justify-center mb-1 transition-transform duration-300">
+                                    <i data-lucide="snowflake" class="w-6 h-6 text-blue-500"></i>
+                                </div>
+                                <span id="slider-percentage" class="text-lg font-bold text-zinc-800">0%</span>
+                            </div>
+                        </div>
+                    </div>
+                </main>
+
+                <!-- Overlay de Apagado -->
+                <div id="power-off-overlay" class="absolute inset-0 bg-white/80 backdrop-blur-md rounded-3xl flex flex-col items-center justify-center text-zinc-500 text-lg font-medium transition-opacity duration-300 opacity-0 pointer-events-none z-50">
+                    <i data-lucide="power-off" class="w-16 h-16 mb-4"></i>
+                    <span>Dispositivo Apagado</span>
+                </div>
+            </div>
+        
+        </div>
+    </div>
+
+    <script>
+        // Inicializar Lucide Icons
+        lucide.createIcons();
+
+        // --- 1. Estado Simulado del Dispositivo ---
+        const deviceState = {
+            isConnected: false, // Inicia desconectado
+            isPoweredOn: false, // Inicia apagado
+            currentTemp: 37.0,
+            targetLevel: 0,
+            isEcoMode: false,
+            batteryLevel: 88,
+            activeMode: 'normal',
+            timerMinutes: 0,
+            timerTotalSeconds: 0,
+            isDragging: false,
+            ai: {
+                goalTemp: 36.5,
+                slewRate: 10,
+                reactionSpeed: 0.1
+            }
+        };
+
+        // --- 2. Referencias a Elementos del DOM ---
+        const dom = {
+            powerToggle: document.getElementById('power-toggle'),
+            powerOffOverlay: document.getElementById('power-off-overlay'),
+            deviceStatusText: document.getElementById('device-status-text'),
+            
+            // Icono BT
+            bluetoothStatus: document.getElementById('bluetooth-status'),
+            bluetoothText: document.getElementById('bluetooth-text'),
+
+            batteryLevelText: document.getElementById('battery-level-text'),
+            batteryIcon: document.getElementById('battery-icon'),
+            
+            currentTemp: document.getElementById('current-temp'),
+            tempTrend: document.getElementById('temp-trend'),
+            
+            ecoToggle: document.getElementById('eco-toggle'),
+            
+            slider: document.getElementById('vertical-slider'),
+            sliderLabel: document.getElementById('slider-label'),
+            sliderLevel: document.getElementById('slider-level'),
+            sliderThumb: document.getElementById('slider-thumb'),
+            sliderIconBg: document.getElementById('slider-icon-bg'),
+            sliderPercentage: document.getElementById('slider-percentage'),
+
+            modeButtons: document.querySelectorAll('.mode-btn:not(.timer-btn)'),
+            timerButtons: document.querySelectorAll('.timer-btn'),
+            timerDisplay: document.getElementById('timer-display'),
+        };
+        
+        // --- 3. Lógica de UI (Actualizar la Pantalla) ---
+        function updateUI() {
+            // A. Actualizar Estado de Encendido
+            if (deviceState.isPoweredOn) {
+                dom.powerOffOverlay.style.opacity = '0';
+                dom.powerOffOverlay.style.pointerEvents = 'none';
+                dom.deviceStatusText.textContent = 'Activo';
+            } else {
+                dom.powerOffOverlay.style.opacity = '1';
+                dom.powerOffOverlay.style.pointerEvents = 'auto';
+                dom.deviceStatusText.textContent = 'Apagado';
+            }
+            // Sincronizar el toggle solo si está conectado
+            if (deviceState.isConnected) {
+                dom.powerToggle.checked = deviceState.isPoweredOn;
+            } else {
+                dom.powerToggle.checked = false;
+                dom.deviceStatusText.textContent = 'Desconectado';
+            }
+
+
+            // B. Actualizar Nivel de Frío (El deslizador)
+            const level = Math.round(deviceState.targetLevel);
+            
+            if (deviceState.activeMode === 'smart') {
+                dom.sliderLevel.style.height = `${level}%`;
+                dom.sliderPercentage.textContent = 'Auto';
+                dom.sliderIconBg.classList.add('smart-pulse');
+                dom.sliderLabel.textContent = 'IA'; // FIX
+                dom.slider.style.opacity = '0.7';
+            } else {
+                dom.sliderLevel.style.height = `${level}%`;
+                dom.sliderPercentage.textContent = `${level}%`;
+                dom.sliderIconBg.classList.remove('smart-pulse');
+                dom.sliderLabel.textContent = 'Nivel';
+                dom.slider.style.opacity = '1';
+            }
+            
+            const sliderHeight = dom.slider.clientHeight;
+            if (sliderHeight > 0) {
+                const thumbHeight = dom.sliderThumb.clientHeight;
+                let thumbBottom = (sliderHeight * (level / 100)) - (thumbHeight / 2);
+                thumbBottom = Math.max(10, Math.min(thumbBottom, sliderHeight - thumbHeight - 10));
+                dom.sliderThumb.style.bottom = `${thumbBottom}px`;
+            }
+
+            // C. Actualizar Batería
+            const battery = Math.floor(deviceState.batteryLevel);
+            dom.batteryLevelText.textContent = `${battery}%`;
+            
+            const batteryIconEl = dom.batteryIcon.querySelector('svg');
+            let newIconName = 'battery-full';
+            if (battery <= 20) newIconName = 'battery-low';
+            else if (battery <= 50) newIconName = 'battery-medium';
+            
+            if (batteryIconEl && batteryIconEl.dataset.lucide !== newIconName) {
+                if (batteryIconEl) batteryIconEl.remove();
+                dom.batteryIcon.innerHTML = lucide.createIcon(newIconName).outerHTML;
+            }
+
+            // D. Actualizar Ahorro de Batería
+            dom.ecoToggle.checked = deviceState.isEcoMode;
+
+            // E. Actualizar Temperatura
+            dom.currentTemp.textContent = deviceState.currentTemp.toFixed(1);
+            
+            // F. Actualizar Botones Activos (Modo y Timer)
+            dom.modeButtons.forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.mode === deviceState.activeMode);
+            });
+            dom.timerButtons.forEach(btn => {
+                btn.classList.toggle('active', parseInt(btn.dataset.time) === deviceState.timerMinutes);
+            });
+
+            // G. Actualizar display del temporizador
+            if (deviceState.timerTotalSeconds > 0) {
+                const mins = Math.floor(deviceState.timerTotalSeconds / 60);
+                const secs = Math.floor(deviceState.timerTotalSeconds % 60);
+                dom.timerDisplay.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+            } else {
+                dom.timerDisplay.textContent = 'Off';
+            }
+        }
+
+        // --- 4. Lógica del Deslizador (Slider) ---
+        function handleSliderMove(e) {
+            if (!deviceState.isDragging || !deviceState.isPoweredOn || deviceState.activeMode === 'smart') return;
+            
+            e.preventDefault();
+            const clientY = e.clientY || e.touches[0].clientY;
+            const rect = dom.slider.getBoundingClientRect();
+            
+            let level = (rect.bottom - clientY) / rect.height;
+            level = Math.max(0, Math.min(1, level));
+            
+            deviceState.targetLevel = Math.round(level * 100);
+        }
+
+        // Event Listeners del Deslizador (Mouse)
+        dom.slider.addEventListener('mousedown', (e) => {
+            if (!deviceState.isPoweredOn || deviceState.activeMode === 'smart') return;
+            deviceState.isDragging = true;
+            dom.slider.classList.add('cursor-grabbing');
+            handleSliderMove(e);
+        });
+        
+        window.addEventListener('mousemove', handleSliderMove);
+        window.addEventListener('mouseup', () => {
+            deviceState.isDragging = false;
+            dom.slider.classList.remove('cursor-grabbing');
+        });
+        
+        // Event Listeners del Deslizador (Táctil)
+        dom.slider.addEventListener('touchstart', (e) => {
+            if (!deviceState.isPoweredOn || deviceState.activeMode === 'smart') return;
+            deviceState.isDragging = true;
+            handleSliderMove(e);
+        }, { passive: false });
+        window.addEventListener('touchmove', handleSliderMove, { passive: false });
+        window.addEventListener('touchend', () => {
+            deviceState.isDragging = false;
+        });
+
+        // --- 5. Event Listeners de Controles ---
+        dom.powerToggle.addEventListener('change', () => {
+            // No permitir encender si no está conectado
+            if (!deviceState.isConnected) {
+                dom.powerToggle.checked = false;
+                return;
+            }
+            deviceState.isPoweredOn = dom.powerToggle.checked;
+        });
+
+        dom.ecoToggle.addEventListener('change', () => {
+            if (!deviceState.isPoweredOn) {
+                dom.ecoToggle.checked = false;
+                return;
+            }
+            deviceState.isEcoMode = dom.ecoToggle.checked;
+        });
+
+        dom.modeButtons.forEach(btn => {
+            btn.addEventListener('click', () => {
+                if (!deviceState.isPoweredOn) return;
+                deviceState.activeMode = btn.dataset.mode;
+            });
+        });
+        
+        dom.timerButtons.forEach(btn => {
+            btn.addEventListener('click', () => {
+                if (!deviceState.isPoweredOn) return;
+                const minutes = parseInt(btn.dataset.time);
+                deviceState.timerMinutes = minutes;
+                deviceState.timerTotalSeconds = minutes * 60;
+            });
+        });
+
+        // --- 6. Simulación (El "motor" falso) ---
+        let lastTick = Date.now();
+        
+        function simulationLoop() {
+            const now = Date.now();
+            const delta = (now - lastTick) / 1000;
+            lastTick = now;
+            
+            // Simulación de Bluetooth (solo corre si no está conectado)
+            if (!deviceState.isConnected) {
+                // Simulación de "Buscando..."
+                if (Math.random() < 0.05) { // Parpadea
+                    dom.bluetoothStatus.classList.toggle('text-blue-500');
+                }
+                // No correr el resto de la simulación
+                requestAnimationFrame(simulationLoop);
+                return;
+            }
+
+            if (!deviceState.isPoweredOn) {
+                // Apagado
+                deviceState.batteryLevel -= (0.005 * delta);
+                let tempChange = (37.0 - deviceState.currentTemp) * 0.01;
+                deviceState.currentTemp += tempChange * delta * 20;
+                
+                dom.tempTrend.textContent = 'Apagado';
+                dom.tempTrend.classList.remove('text-blue-500', 'text-red-500');
+
+            } else {
+                // Encendido
+                
+                // Lógica de IA del Modo Smart
+                if (deviceState.activeMode === 'smart') {
+                    const tempError = deviceState.ai.goalTemp - deviceState.currentTemp;
+                    let adjustment = 0;
+
+                    if (tempError < -0.2) {
+                        adjustment = (Math.abs(tempError) * 10) * deviceState.ai.reactionSpeed;
+                    } 
+                    else if (tempError > 0.2) {
+                        adjustment = -(Math.abs(tempError) * 10) * deviceState.ai.reactionSpeed;
+                    }
+
+                    let newTarget = deviceState.targetLevel + adjustment;
+                    if (newTarget > deviceState.targetLevel) {
+                        deviceState.targetLevel = Math.min(newTarget, deviceState.targetLevel + deviceState.ai.slewRate * delta);
+                    } else {
+                        deviceState.targetLevel = Math.max(newTarget, deviceState.targetLevel - deviceState.ai.slewRate * delta);
+                    }
+                    deviceState.targetLevel = Math.max(0, Math.min(100, deviceState.targetLevel));
+                }
+
+                // Simulación de Temperatura
+                const tempRange = 11.0;
+                let targetBodyTemp;
+
+                if (deviceState.activeMode === 'smart') {
+                    targetBodyTemp = deviceState.ai.goalTemp;
+                } else {
+                     targetBodyTemp = 37.0 - ( (deviceState.targetLevel / 100) * tempRange );
+                    if (deviceState.activeMode === 'sueño') {
+                        targetBodyTemp = 37.0 - ( (deviceState.targetLevel / 100) * (tempRange * 0.6) );
+                    }
+                }
+                
+                let tempDifference = targetBodyTemp - deviceState.currentTemp;
+                deviceState.currentTemp += (tempDifference * 0.1) * delta;
+                
+                // Actualizar tendencia
+                if (deviceState.activeMode === 'smart') {
+                    dom.tempTrend.textContent = 'IA Ajustando...';
+                } else if (tempDifference < -0.05) {
+                    dom.tempTrend.textContent = 'Enfriando...';
+                    dom.tempTrend.classList.add('text-blue-500');
+                    dom.tempTrend.classList.remove('text-red-500');
+                } else if (tempDifference > 0.05) {
+                    dom.tempTrend.textContent = 'Calentando...';
+                    dom.tempTrend.classList.add('text-red-500');
+                    dom.tempTrend.classList.remove('text-blue-500');
+                } else {
+                    dom.tempTrend.textContent = 'Estable';
+                    dom.tempTrend.classList.remove('text-blue-500', 'text-red-500');
+                }
+
+                // Simulación de Batería
+                let batteryDrain = 0.01;
+                batteryDrain += (deviceState.targetLevel / 100) * 0.05;
+                if (deviceState.activeMode === 'rendimiento') batteryDrain *= 1.5;
+                if (deviceState.activeMode === 'sueño') batteryDrain *= 0.5;
+                if (deviceState.isEcoMode) batteryDrain *= 0.6;
+                deviceState.batteryLevel -= (batteryDrain * delta);
+                
+                // Simulación de Temporizador
+                if (deviceState.timerTotalSeconds > 0) {
+                    deviceState.timerTotalSeconds -= delta;
+                    if (deviceState.timerTotalSeconds <= 0) {
+                        deviceState.timerTotalSeconds = 0;
+                        deviceState.timerMinutes = 0;
+                        deviceState.isPoweredOn = false;
+                    }
+                } else {
+                    deviceState.timerMinutes = 0;
+                }
+            }
+            
+            // Limitar valores
+            deviceState.batteryLevel = Math.max(0, deviceState.batteryLevel);
+            deviceState.currentTemp = Math.max(26.0, deviceState.currentTemp);
+            
+            if (deviceState.batteryLevel === 0) {
+                deviceState.isPoweredOn = false;
+            }
+
+            // Actualizar la UI con los nuevos valores
+            updateUI();
+            
+            requestAnimationFrame(simulationLoop);
+        }
+
+        // --- 7. Simulación de Conexión (al inicio) ---
+        function simulateConnection() {
+            setTimeout(() => {
+                deviceState.isConnected = true;
+                deviceState.isPoweredOn = true; // Encender al conectar
+                dom.bluetoothStatus.classList.remove('text-gray-400');
+                dom.bluetoothStatus.classList.add('text-blue-500');
+                dom.bluetoothText.textContent = "Conectado";
+                try {
+                    if (navigator.vibrate) navigator.vibrate(100);
+                } catch (e) {}
+            }, 2500); // 2.5 segundos de retraso
+        }
+
+        // --- Inicialización ---
+        updateUI(); // Dibuja el estado inicial
+        simulationLoop(); // Iniciar el loop
+        simulateConnection(); // Iniciar la conexión falsa
+
+    </script>
+</body>
+</html>
